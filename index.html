@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MacBook Pro — Dev Workspace Simulator</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --vs-bg: #1e1e2e;
+  --vs-bar: #181825;
+  --vs-tab: #2a2a3d;
+  --vs-border: #313244;
+  --vs-text: #cdd6f4;
+  --vs-muted: #6c7086;
+  --vs-accent: #cba6f7;
+  --vs-blue: #89b4fa;
+  --vs-green: #a6e3a1;
+  --vs-orange: #fab387;
+  --vs-pink: #f5c2e7;
+  --vs-red: #f38ba8;
+  --vs-teal: #89dceb;
+  --emu-bg: #1a1a1a;
+  --emu-chrome: #2c2c2e;
+  --emu-bar: #232325;
+  --macos-bar: #1d1d1d;
+}
+
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: #000;
+  font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+  color: var(--vs-text);
+}
+
+/* ── HUD overlay ── */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 14px;
+  background: rgba(10,10,20,0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255,255,255,0.08);
+  transition: transform 0.3s ease, opacity 0.3s ease;
+  user-select: none;
+}
+#hud.hidden { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+
+.hud-model-tabs {
+  display: flex; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden;
+}
+.hud-tab {
+  padding: 5px 14px; font-size: 12px; font-weight: 500; cursor: pointer;
+  background: transparent; color: rgba(255,255,255,0.5); border: none;
+  transition: background 0.15s, color 0.15s;
+}
+.hud-tab.active { background: rgba(137,180,250,0.2); color: #89b4fa; }
+
+.hud-sep { width: 1px; height: 20px; background: rgba(255,255,255,0.1); flex-shrink: 0; }
+
+.hud-slider-row {
+  display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255,255,255,0.5);
+}
+.hud-slider-row input[type=range] {
+  width: 100px; height: 3px; cursor: pointer;
+  accent-color: #89b4fa;
+}
+.hud-val { font-weight: 600; color: #cdd6f4; min-width: 34px; font-size: 12px; }
+
+.hud-btn {
+  padding: 5px 12px; font-size: 12px; font-weight: 500; cursor: pointer;
+  background: transparent; color: rgba(255,255,255,0.5);
+  border: 1px solid rgba(255,255,255,0.15); border-radius: 6px;
+  transition: background 0.15s, color 0.15s;
+}
+.hud-btn:hover { background: rgba(255,255,255,0.08); color: #cdd6f4; }
+.hud-btn.active { background: rgba(137,180,250,0.2); color: #89b4fa; border-color: rgba(137,180,250,0.3); }
+
+.hud-spacer { flex: 1; }
+
+.hud-info {
+  font-size: 11px; color: rgba(255,255,255,0.35); font-variant-numeric: tabular-nums;
+  font-family: 'SF Mono', 'Menlo', monospace;
+}
+
+.hud-fs-btn {
+  padding: 5px 10px; font-size: 11px; cursor: pointer;
+  background: transparent; color: rgba(255,255,255,0.4);
+  border: 1px solid rgba(255,255,255,0.12); border-radius: 6px;
+  transition: all 0.15s;
+}
+.hud-fs-btn:hover { background: rgba(255,255,255,0.08); color: #cdd6f4; }
+
+/* toggle HUD hint */
+#hud-toggle-hint {
+  position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
+  font-size: 11px; color: rgba(255,255,255,0.2);
+  pointer-events: none; z-index: 99; letter-spacing: 0.04em;
+  transition: opacity 0.4s;
+}
+
+/* ── Main workspace ── */
+#workspace {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: #000;
+  padding-top: 43px; /* HUD height */
+  transition: padding-top 0.3s ease;
+}
+#workspace.hud-hidden { padding-top: 0; }
+
+/* macOS menubar */
+#macos-bar {
+  height: 22px; background: var(--macos-bar);
+  display: flex; align-items: center; padding: 0 10px;
+  gap: 0; flex-shrink: 0; border-bottom: 1px solid #111;
+}
+.mac-apple { font-size: 11px; color: rgba(255,255,255,0.8); margin-right: 8px; }
+.mac-menu { font-size: 11px; color: rgba(255,255,255,0.75); padding: 0 7px; white-space: nowrap; }
+.mac-menu.bold { font-weight: 600; }
+.mac-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.mac-right span { font-size: 11px; color: rgba(255,255,255,0.7); }
+
+/* main row */
+#main-row {
+  display: flex; flex: 1; overflow: hidden;
+}
+
+/* ── VSCode ── */
+#vscode {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--vs-bg); flex-shrink: 0;
+}
+
+#vs-titlebar {
+  height: 28px; background: var(--vs-bar);
+  display: flex; align-items: center; justify-content: center;
+  position: relative; flex-shrink: 0; border-bottom: 1px solid #111;
+}
+.vs-tl-group { position: absolute; left: 10px; display: flex; gap: 5px; }
+.tl { width: 11px; height: 11px; border-radius: 50%; cursor: pointer; transition: filter 0.15s; }
+.tl:hover { filter: brightness(1.3); }
+
+#vs-tabbar {
+  height: 30px; background: var(--vs-bar);
+  display: flex; align-items: flex-end; padding: 0 4px;
+  gap: 2px; flex-shrink: 0; overflow: hidden;
+}
+.vs-tab {
+  background: var(--vs-tab); color: rgba(205,214,244,0.6);
+  font-size: 11px; padding: 4px 12px;
+  border-radius: 4px 4px 0 0; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 140px;
+  flex-shrink: 0; cursor: pointer; transition: background 0.1s;
+}
+.vs-tab.active { background: var(--vs-bg); color: var(--vs-text); }
+.vs-tab:hover:not(.active) { background: rgba(255,255,255,0.06); }
+
+#vs-body { display: flex; flex: 1; overflow: hidden; }
+
+#vs-actbar {
+  width: 40px; background: var(--vs-bar);
+  display: flex; flex-direction: column;
+  align-items: center; padding: 8px 0; gap: 10px; flex-shrink: 0;
+}
+.vs-act-icon {
+  width: 22px; height: 22px; border-radius: 4px;
+  background: var(--vs-muted); opacity: 0.4; cursor: pointer;
+  transition: opacity 0.15s;
+}
+.vs-act-icon:hover { opacity: 0.7; }
+.vs-act-icon.on { background: var(--vs-accent); opacity: 1; }
+
+#vs-explorer {
+  background: var(--vs-bar);
+  border-right: 1px solid var(--vs-border);
+  overflow: hidden; flex-shrink: 0;
+  display: flex; flex-direction: column;
+  min-width: 0;
+}
+.exp-header {
+  font-size: 10px; color: var(--vs-muted); padding: 6px 10px 4px;
+  text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600;
+  flex-shrink: 0;
+}
+.exp-tree { flex: 1; overflow: hidden; }
+.exp-row {
+  font-size: 11px; color: var(--vs-text);
+  display: flex; align-items: center; gap: 4px;
+  padding: 1.5px 8px; cursor: pointer; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; line-height: 1.5;
+}
+.exp-row:hover { background: rgba(255,255,255,0.05); }
+.exp-row.sel { background: rgba(99,102,241,0.2); }
+.exp-row.dir { color: var(--vs-text); font-weight: 500; }
+.exp-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+#vs-editor {
+  flex: 1; overflow: hidden; padding: 6px 0;
+  background: var(--vs-bg);
+}
+.code-line {
+  display: flex; gap: 0; white-space: nowrap;
+  overflow: hidden; line-height: 1.6;
+}
+.ln {
+  color: var(--vs-muted); text-align: right;
+  padding: 0 14px 0 10px; flex-shrink: 0;
+  font-family: 'SF Mono','Menlo','Courier New', monospace;
+  opacity: 0.5;
+}
+.co {
+  font-family: 'SF Mono','Menlo','Courier New', monospace;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.kw { color: var(--vs-accent); }
+.fn { color: var(--vs-blue); }
+.st { color: var(--vs-green); }
+.cm { color: var(--vs-muted); font-style: italic; }
+.nm { color: var(--vs-orange); }
+.ty { color: var(--vs-pink); }
+.op { color: var(--vs-teal); }
+
+#vs-panel {
+  background: #11111b; border-top: 1px solid var(--vs-border);
+  overflow: hidden; flex-shrink: 0;
+  display: flex; flex-direction: column;
+}
+#vs-panel-tabs {
+  height: 26px; background: var(--vs-bar);
+  display: flex; align-items: center; padding: 0 8px; gap: 2px; flex-shrink: 0;
+}
+.panel-tab {
+  font-size: 10px; color: var(--vs-muted); padding: 3px 10px; cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.panel-tab.active { color: var(--vs-text); border-bottom-color: var(--vs-accent); }
+#vs-terminal {
+  flex: 1; padding: 4px 8px; overflow: hidden;
+  font-family: 'SF Mono','Menlo','Courier New', monospace;
+}
+.term-line { font-size: 11px; line-height: 1.65; white-space: nowrap; overflow: hidden; }
+.t-dim { color: var(--vs-muted); }
+.t-ok { color: var(--vs-green); }
+.t-warn { color: var(--vs-orange); }
+.t-err { color: var(--vs-red); }
+.t-blue { color: var(--vs-blue); }
+.t-prompt { color: var(--vs-blue); font-weight: 600; }
+.t-cursor {
+  display: inline-block; width: 8px; height: 13px;
+  background: var(--vs-text); vertical-align: middle;
+  animation: blink 1.1s step-end infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+#vs-statusbar {
+  height: 20px; background: #313244;
+  display: flex; align-items: center;
+  padding: 0 8px; gap: 10px; flex-shrink: 0;
+}
+.sb-item { font-size: 10px; color: var(--vs-text); white-space: nowrap; display: flex; align-items: center; gap: 3px; }
+.sb-item.branch { background: rgba(137,180,250,0.2); padding: 0 6px; height: 100%; }
+.sb-item.err { color: var(--vs-red); }
+.sb-item.ok { color: var(--vs-green); }
+.sb-right { margin-left: auto; display: flex; gap: 10px; }
+.sb-live { background: rgba(166,227,161,0.15); color: var(--vs-green); padding: 0 6px; height: 100%; display: flex; align-items: center; font-size: 10px; }
+
+/* ── Splitter ── */
+#splitter {
+  width: 4px; background: #0d0d0f; cursor: col-resize; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  position: relative; z-index: 10; transition: background 0.15s;
+}
+#splitter:hover, #splitter.dragging { background: #4a4a6e; }
+.spl-dots { display: flex; flex-direction: column; gap: 3px; }
+.spl-dot { width: 3px; height: 3px; border-radius: 50%; background: #444; }
+
+/* ── Emulator ── */
+#emu-area {
+  flex: 1; background: var(--emu-bg);
+  display: flex; align-items: stretch; overflow: hidden; flex-shrink: 0;
+}
+#emu-window {
+  flex: 1; background: var(--emu-chrome);
+  display: flex; flex-direction: column; overflow: hidden;
+  margin: 0;
+}
+#emu-titlebar {
+  height: 28px; background: var(--emu-bar);
+  display: flex; align-items: center; padding: 0 10px; gap: 6px; flex-shrink: 0;
+  border-bottom: 1px solid #111;
+}
+.emu-tl { width: 11px; height: 11px; border-radius: 50%; }
+#emu-title { font-size: 11px; color: #888; margin-left: 6px; white-space: nowrap; }
+#emu-toolbar {
+  height: 32px; background: #242426;
+  display: flex; align-items: center; padding: 0 8px; gap: 6px; flex-shrink: 0;
+  border-bottom: 1px solid #111;
+}
+.emu-tool-btn {
+  width: 22px; height: 22px; border-radius: 4px; background: rgba(255,255,255,0.06);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 11px; color: #888;
+  transition: background 0.1s, color 0.1s;
+}
+.emu-tool-btn:hover { background: rgba(255,255,255,0.12); color: #ccc; }
+.emu-tool-sep { width: 1px; height: 16px; background: rgba(255,255,255,0.08); }
+
+#emu-body {
+  flex: 1; background: #111; display: flex; align-items: center;
+  justify-content: center; overflow: hidden; position: relative;
+}
+
+/* Phone */
+#phone {
+  background: #1a1a1a; border-radius: 32px;
+  border: 3px solid #3a3a3c;
+  display: flex; flex-direction: column; overflow: hidden;
+  box-shadow: 0 0 60px rgba(0,0,0,0.8), inset 0 0 0 1px rgba(255,255,255,0.05);
+  transition: width 0.3s, height 0.3s;
+}
+.phone-side-btn {
+  position: absolute; right: -6px; border-radius: 2px;
+  background: #3a3a3c; width: 4px;
+}
+#phone-notch {
+  height: 22px; background: #000;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.notch-island { background: #1a1a1a; border-radius: 10px; }
+#phone-screen {
+  flex: 1; background: #f2f2f7;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.p-status {
+  height: 18px; background: #f2f2f7;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 10px; flex-shrink: 0;
+}
+.p-status span { font-size: 8px; color: #1c1c1e; font-weight: 700; }
+.p-nav {
+  height: 38px; background: #fff;
+  border-bottom: 0.5px solid #e5e5ea;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.p-nav-title { font-size: 13px; font-weight: 700; color: #1c1c1e; }
+.p-content {
+  flex: 1; background: #f2f2f7;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 8px; overflow: hidden;
+}
+.p-card {
+  background: #fff; border-radius: 12px;
+  padding: 10px 12px; flex-shrink: 0;
+}
+.p-card-t { font-size: 12px; font-weight: 700; color: #1c1c1e; }
+.p-card-s { font-size: 10px; color: #6c6c70; margin-top: 3px; line-height: 1.5; }
+.p-grid { display: flex; gap: 6px; flex-shrink: 0; }
+.p-grid-cell { flex: 1; background: #fff; border-radius: 12px; padding: 10px; }
+.p-pill {
+  display: inline-block; font-size: 9px; font-weight: 600;
+  padding: 2px 8px; border-radius: 20px; margin-top: 4px;
+}
+.p-pill.green { background: #e8faf0; color: #1a7a4a; }
+.p-pill.red { background: #fef0f0; color: #c0392b; }
+.p-pill.blue { background: #e8f0fe; color: #1a56db; }
+.p-tabbar {
+  height: 52px; background: #fff;
+  border-top: 0.5px solid #e5e5ea;
+  display: flex; align-items: center; justify-content: space-around;
+  padding: 0 10px 8px; flex-shrink: 0;
+}
+.p-tab { font-size: 9px; color: #6c6c70; text-align: center; line-height: 1.4; padding: 0 4px; }
+.p-tab.on { color: #007aff; }
+.p-tab-icon { font-size: 18px; display: block; margin: 0 auto; }
+
+/* ── Screenshots panel ── */
+#screenshots-panel {
+  width: 0; background: #232325; overflow: hidden;
+  flex-shrink: 0; display: flex; flex-direction: column;
+  border-left: 1px solid #111; transition: width 0.25s ease;
+}
+#screenshots-panel.open { width: 130px; }
+.sc-header { font-size: 10px; color: #888; padding: 8px 10px; flex-shrink: 0; }
+.sc-thumb {
+  margin: 4px 8px; background: #1a1a1a; border-radius: 6px;
+  height: 60px; border: 1px solid #3a3a3c;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; color: #555; cursor: pointer;
+}
+.sc-label { font-size: 9px; color: #666; padding: 2px 8px; }
+
+/* ── Compare mode ── */
+#compare-wrap {
+  display: none; flex: 1; overflow: hidden;
+  align-items: stretch; gap: 2px; background: #000;
+}
+#compare-wrap.show { display: flex; }
+#compare-wrap .compare-col {
+  flex: 1; display: flex; flex-direction: column; overflow: hidden;
+}
+.compare-label {
+  height: 18px; background: #1a1a1a;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+.compare-label.m14 { color: #fab387; }
+.compare-label.m16 { color: #a6e3a1; }
+.compare-iframe {
+  flex: 1; overflow: hidden; position: relative;
+}
+.compare-iframe canvas, .compare-iframe .sim-inner {
+  width: 100%; height: 100%;
+}
+
+/* ── Overlay when dragging ── */
+#drag-overlay {
+  position: fixed; inset: 0; z-index: 200; cursor: col-resize; display: none;
+}
+#drag-overlay.active { display: block; }
+
+/* Scrollbar hide */
+::-webkit-scrollbar { display: none; }
+
+/* fullscreen transitions */
+#main-row { transition: all 0.3s ease; }
+
+/* compare containers */
+.cmp-container {
+  width: 100%; height: 100%;
+  display: flex; flex-direction: column;
+  overflow: hidden; background: #000;
+}
+</style>
+</head>
+<body>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-model-tabs">
+    <button class="hud-tab active" id="tab14" onclick="setModel(14)">MBP 14"</button>
+    <button class="hud-tab" id="tab16" onclick="MBP 16"onclick="setModel(16)">MBP 16"</button>
+  </div>
+
+  <div class="hud-sep"></div>
+
+  <div class="hud-slider-row">
+    <span>VSCode</span>
+    <input type="range" id="vsSlider" min="40" max="82" value="68" step="1" oninput="onSlider(this)">
+    <span class="hud-val" id="vsVal">68%</span>
+  </div>
+
+  <div class="hud-sep"></div>
+
+  <div class="hud-slider-row">
+    <span>Panel</span>
+    <input type="range" id="panelSlider" min="15" max="35" value="25" step="1" oninput="onPanelSlider(this)">
+    <span class="hud-val" id="panelVal">25%</span>
+  </div>
+
+  <div class="hud-sep"></div>
+
+  <button class="hud-btn" id="scBtn" onclick="toggleScreenshots()">📸 Screenshots</button>
+  <button class="hud-btn" id="cmpBtn" onclick="toggleCompare()">⇔ Compare</button>
+
+  <div class="hud-spacer"></div>
+
+  <span class="hud-info" id="hudInfo">1512 × 982 pt · VSCode 1028 pt · Emulator 480 pt</span>
+
+  <div class="hud-sep"></div>
+
+  <button class="hud-fs-btn" onclick="toggleFullscreen()" id="fsBtn">⛶ Fullscreen</button>
+  <button class="hud-fs-btn" onclick="toggleHUD()" title="Hide HUD (press H)">Hide HUD</button>
+</div>
+
+<div id="hud-toggle-hint">Press H to show HUD</div>
+<div id="drag-overlay"></div>
+
+<!-- Workspace -->
+<div id="workspace">
+
+  <!-- Normal single-model view -->
+  <div id="main-row">
+
+    <!-- macOS menubar -->
+    <div id="macos-bar" style="position:absolute;top:0;left:0;right:0;z-index:5">
+      <span class="mac-apple">&#63743;</span>
+      <span class="mac-menu bold">Code</span>
+      <span class="mac-menu">File</span>
+      <span class="mac-menu">Edit</span>
+      <span class="mac-menu">Selection</span>
+      <span class="mac-menu">View</span>
+      <span class="mac-menu">Go</span>
+      <span class="mac-menu">Run</span>
+      <span class="mac-menu">Terminal</span>
+      <span class="mac-menu">Window</span>
+      <div class="mac-right">
+        <span id="macClock">Fri 29 May  11:08</span>
+        <span>100% 🔋</span>
+      </div>
+    </div>
+
+    <!-- VSCode -->
+    <div id="vscode" style="margin-top:22px">
+      <div id="vs-titlebar">
+        <div class="vs-tl-group">
+          <span class="tl" style="background:#ff5f57"></span>
+          <span class="tl" style="background:#febc2e"></span>
+          <span class="tl" style="background:#28c840"></span>
+        </div>
+        <span style="font-size:11px;color:#888">onboard</span>
+      </div>
+      <div id="vs-tabbar">
+        <div class="vs-tab active">HomeScreen.tsx</div>
+        <div class="vs-tab" id="vt-api">api.ts</div>
+        <div class="vs-tab" id="vt-styles">styles.ts</div>
+        <div class="vs-tab" id="vt-app">app.config.js</div>
+      </div>
+      <div id="vs-body">
+        <div id="vs-actbar">
+          <div class="vs-act-icon on" title="Explorer"></div>
+          <div class="vs-act-icon" title="Search"></div>
+          <div class="vs-act-icon" title="Git"></div>
+          <div class="vs-act-icon" title="Extensions"></div>
+          <div class="vs-act-icon" title="Remote"></div>
+        </div>
+        <div id="vs-explorer">
+          <div class="exp-header">Explorer</div>
+          <div class="exp-tree" id="expTree"></div>
+        </div>
+        <div id="vs-editor" id="vsEditor"></div>
+      </div>
+      <div id="vs-panel">
+        <div id="vs-panel-tabs">
+          <span class="panel-tab">PROBLEMS <span style="color:var(--vs-red)">2</span></span>
+          <span class="panel-tab">OUTPUT</span>
+          <span class="panel-tab">DEBUG CONSOLE</span>
+          <span class="panel-tab active">TERMINAL</span>
+          <span class="panel-tab">PORTS</span>
+        </div>
+        <div id="vs-terminal"></div>
+      </div>
+      <div id="vs-statusbar">
+        <div class="sb-item branch">⎇ main</div>
+        <div class="sb-item err">⊗ 2  ⚠ 0</div>
+        <div class="sb-item">React Native Packager</div>
+        <div class="sb-item">{..}: 5892</div>
+        <div class="sb-right">
+          <div class="sb-item">TypeScript</div>
+          <div class="sb-item">UTF-8</div>
+          <div class="sb-live">Go Live</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Splitter -->
+    <div id="splitter">
+      <div class="spl-dots">
+        <div class="spl-dot"></div>
+        <div class="spl-dot"></div>
+        <div class="spl-dot"></div>
+      </div>
+    </div>
+
+    <!-- Emulator area -->
+    <div id="emu-area" style="margin-top:22px">
+      <div id="emu-window">
+        <div id="emu-titlebar">
+          <span class="emu-tl" style="background:#ff5f57"></span>
+          <span class="emu-tl" style="background:#febc2e"></span>
+          <span class="emu-tl" style="background:#28c840"></span>
+          <span id="emu-title">Android Emulator - Pixel_7:5554</span>
+        </div>
+        <div id="emu-toolbar">
+          <div class="emu-tool-btn" title="Power">⏻</div>
+          <div class="emu-tool-btn" title="Volume up">+</div>
+          <div class="emu-tool-btn" title="Volume down">−</div>
+          <div class="emu-tool-sep"></div>
+          <div class="emu-tool-btn" title="Rotate">↺</div>
+          <div class="emu-tool-btn" title="Screenshot">📷</div>
+          <div class="emu-tool-sep"></div>
+          <div class="emu-tool-btn" title="Extended controls">⋯</div>
+        </div>
+        <div id="emu-body">
+          <div id="phone">
+            <div id="phone-notch">
+              <div class="notch-island" id="notchIsland"></div>
+            </div>
+            <div id="phone-screen">
+              <div class="p-status">
+                <span id="phoneClock">9:41</span>
+                <span>●●● WiFi 🔋</span>
+              </div>
+              <div class="p-nav">
+                <span class="p-nav-title" id="p-nav-title">Home</span>
+              </div>
+              <div class="p-content" id="p-content">
+                <div class="p-card">
+                  <div class="p-card-t">Welcome back, Rizal 👋</div>
+                  <div class="p-card-s">You have 3 new notifications</div>
+                </div>
+                <div class="p-grid">
+                  <div class="p-grid-cell">
+                    <div class="p-card-t">Build</div>
+                    <div class="p-card-s">#142</div>
+                    <div class="p-pill green">✓ Passed</div>
+                  </div>
+                  <div class="p-grid-cell">
+                    <div class="p-card-t">DAU</div>
+                    <div class="p-card-s">Today</div>
+                    <div class="p-pill blue">1,204</div>
+                  </div>
+                </div>
+                <div class="p-card">
+                  <div class="p-card-t">Recent Activity</div>
+                  <div class="p-card-s">
+                    FCM token sent ✓<br>
+                    API sync complete ✓<br>
+                    Push notification OK ✓
+                  </div>
+                </div>
+                <div class="p-card">
+                  <div class="p-card-t">Crashes</div>
+                  <div class="p-card-s">Last 24h</div>
+                  <div class="p-pill green">0 crashes</div>
+                </div>
+              </div>
+              <div class="p-tabbar">
+                <div class="p-tab on"><span class="p-tab-icon">⌂</span>Home</div>
+                <div class="p-tab"><span class="p-tab-icon">◎</span>Explore</div>
+                <div class="p-tab"><span class="p-tab-icon">◈</span>Profile</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="screenshots-panel">
+        <div class="sc-header">Screenshots</div>
+        <div class="sc-thumb">📱</div>
+        <div class="sc-label">tes</div>
+        <div class="sc-thumb">📁</div>
+        <div class="sc-label">XQuartz</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Compare mode -->
+  <div id="compare-wrap">
+    <div class="compare-col">
+      <div class="compare-label m14">MacBook Pro 14" — 1512 × 982 pt</div>
+      <canvas id="canvas14"></canvas>
+    </div>
+    <div style="width:2px;background:#000;flex-shrink:0"></div>
+    <div class="compare-col">
+      <div class="compare-label m16">MacBook Pro 16" — 1728 × 1117 pt</div>
+      <canvas id="canvas16"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── State ──
+const MODELS = {
+  14: { ptW:1512, ptH:982, res:[3024,1964], ppi:254, label:'MacBook Pro 14"' },
+  16: { ptW:1728, ptH:1117, res:[3456,2234], ppi:254, label:'MacBook Pro 16"' }
+};
+
+let model = 14;
+let vsPct = 68;
+let panelPct = 25;
+let hudVisible = true;
+let compareMode = false;
+let scOpen = false;
+
+// ── Clock ──
+function updateClock() {
+  const now = new Date();
+  const d = now.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  const t = now.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
+  document.getElementById('macClock').textContent = `${d}  ${t}`;
+  document.getElementById('phoneClock').textContent = t;
+}
+updateClock();
+setInterval(updateClock, 10000);
+
+// ── Code content ──
+const CODE_LINES = [
+  ['1',  '<span class="kw">import</span> React, { useState, useEffect } <span class="kw">from</span> <span class="st">\'react\'</span>'],
+  ['2',  '<span class="kw">import</span> { View, Text, FlatList, StyleSheet, ActivityIndicator } <span class="kw">from</span> <span class="st">\'react-native\'</span>'],
+  ['3',  '<span class="kw">import</span> { fetchUser, UserData } <span class="kw">from</span> <span class="st">\'../api\'</span>'],
+  ['4',  '<span class="kw">import</span> { NotificationBanner } <span class="kw">from</span> <span class="st">\'../components\'</span>'],
+  ['5',  ''],
+  ['6',  '<span class="kw">interface</span> <span class="ty">HomeScreenProps</span> {'],
+  ['7',  '  userId: <span class="ty">string</span>'],
+  ['8',  '  onRefresh<span class="op">?</span>: () <span class="op">=></span> <span class="ty">void</span>'],
+  ['9',  '}'],
+  ['10', ''],
+  ['11', '<span class="cm">// Main home screen for the onboard app</span>'],
+  ['12', '<span class="kw">export default function</span> <span class="fn">HomeScreen</span>({ userId, onRefresh }: <span class="ty">HomeScreenProps</span>) {'],
+  ['13', '  <span class="kw">const</span> [data, setData] = <span class="fn">useState</span><span class="op">&lt;</span><span class="ty">UserData | null</span><span class="op">&gt;</span>(<span class="nm">null</span>)'],
+  ['14', '  <span class="kw">const</span> [loading, setLoading] = <span class="fn">useState</span>(<span class="nm">true</span>)'],
+  ['15', '  <span class="kw">const</span> [error, setError] = <span class="fn">useState</span><span class="op">&lt;</span><span class="ty">string | null</span><span class="op">&gt;</span>(<span class="nm">null</span>)'],
+  ['16', ''],
+  ['17', '  <span class="fn">useEffect</span>(() <span class="op">=></span> {'],
+  ['18', '    <span class="kw">let</span> cancelled = <span class="nm">false</span>'],
+  ['19', '    <span class="fn">fetchUser</span>(userId)'],
+  ['20', '      .<span class="fn">then</span>(d <span class="op">=></span> { <span class="kw">if</span> (!cancelled) <span class="fn">setData</span>(d) })'],
+  ['21', '      .<span class="fn">catch</span>(e <span class="op">=></span> <span class="fn">setError</span>(e.message))'],
+  ['22', '      .<span class="fn">finally</span>(() <span class="op">=></span> <span class="fn">setLoading</span>(<span class="nm">false</span>))'],
+  ['23', '    <span class="kw">return</span> () <span class="op">=></span> { cancelled = <span class="nm">true</span> }'],
+  ['24', '  }, [userId])'],
+  ['25', ''],
+  ['26', '  <span class="kw">if</span> (loading) <span class="kw">return</span> <span class="op">&lt;</span><span class="ty">ActivityIndicator</span> size<span class="op">=</span><span class="st">"large"</span> <span class="op">/&gt;</span>'],
+  ['27', '  <span class="kw">if</span> (error) <span class="kw">return</span> <span class="op">&lt;</span><span class="ty">ErrorView</span> message<span class="op">=</span>{error} <span class="op">/&gt;</span>'],
+  ['28', ''],
+  ['29', '  <span class="kw">return</span> ('],
+  ['30', '    <span class="op">&lt;</span><span class="ty">View</span> style<span class="op">=</span>{styles.container}<span class="op">&gt;</span>'],
+  ['31', '      <span class="op">&lt;</span><span class="ty">NotificationBanner</span> count<span class="op">=</span>{data<span class="op">?.</span>notifications} <span class="op">/&gt;</span>'],
+  ['32', '      <span class="op">&lt;</span><span class="ty">FlatList</span>'],
+  ['33', '        data<span class="op">=</span>{data<span class="op">?.</span>items}'],
+  ['34', '        keyExtractor<span class="op">=</span>{i <span class="op">=></span> i.id}'],
+  ['35', '        renderItem<span class="op">=</span>{({ item }) <span class="op">=></span> <span class="op">&lt;</span><span class="ty">ItemCard</span> item<span class="op">=</span>{item} <span class="op">/&gt;</span>}'],
+  ['36', '        onRefresh<span class="op">=</span>{onRefresh}'],
+  ['37', '        refreshing<span class="op">=</span>{loading}'],
+  ['38', '      <span class="op">/&gt;</span>'],
+  ['39', '    <span class="op">&lt;/</span><span class="ty">View</span><span class="op">&gt;</span>'],
+  ['40', '  )'],
+  ['41', '}'],
+  ['42', ''],
+  ['43', '<span class="kw">const</span> styles = <span class="ty">StyleSheet</span>.<span class="fn">create</span>({'],
+  ['44', '  container: { flex: <span class="nm">1</span>, backgroundColor: <span class="st">\'#f2f2f7\'</span> },'],
+  ['45', '  title: { fontSize: <span class="nm">20</span>, fontWeight: <span class="st">\'700\'</span>, color: <span class="st">\'#1c1c1e\'</span> },'],
+  ['46', '})'],
+];
+
+const TREE_ITEMS = [
+  { label:'ONBOARD', dir:true, indent:0, dot:null },
+  { label:'.expo', dir:true, indent:1, dot:null, collapse:true },
+  { label:'.github', dir:true, indent:1, dot:null, collapse:true },
+  { label:'.vscode', dir:true, indent:1, dot:null, collapse:true },
+  { label:'app', dir:true, indent:1, dot:'#f38ba8' },
+  { label:'cdn', dir:true, indent:1, dot:null, collapse:true },
+  { label:'ci_scripts', dir:true, indent:1, dot:null, collapse:true },
+  { label:'dist', dir:true, indent:1, dot:null, collapse:true },
+  { label:'modules', dir:true, indent:1, dot:null, collapse:true },
+  { label:'node_modules', dir:true, indent:1, dot:null, collapse:true },
+  { label:'public', dir:true, indent:1, dot:null, collapse:true },
+  { label:'scripts', dir:true, indent:1, dot:null, collapse:true },
+  { label:'src', dir:true, indent:1, dot:null },
+  { label:'HomeScreen.tsx', dir:false, indent:2, dot:'#89dceb', sel:true },
+  { label:'api.ts', dir:false, indent:2, dot:'#89dceb' },
+  { label:'styles.ts', dir:false, indent:2, dot:'#89dceb' },
+  { label:'components', dir:true, indent:2, dot:null },
+  { label:'Card.tsx', dir:false, indent:3, dot:'#89dceb' },
+  { label:'Button.tsx', dir:false, indent:3, dot:'#89dceb' },
+  { label:'hooks', dir:true, indent:2, dot:null },
+  { label:'useAuth.ts', dir:false, indent:3, dot:'#a6e3a1' },
+  { label:'useFCM.ts', dir:false, indent:3, dot:'#a6e3a1' },
+  { label:'.env.local', dir:false, indent:1, dot:'#fab387' },
+  { label:'.env.production', dir:false, indent:1, dot:'#fab387' },
+  { label:'app.config.js', dir:false, indent:1, dot:'#fab387' },
+  { label:'firebase.json', dir:false, indent:1, dot:'#f38ba8' },
+  { label:'package.json', dir:false, indent:1, dot:'#a6e3a1' },
+  { label:'tsconfig.json', dir:false, indent:1, dot:'#89dceb' },
+  { label:'yarn.lock', dir:false, indent:1, dot:'#6c7086' },
+];
+
+const TERM_LINES = [
+  { t:'dim', c:'--------------------------------------' },
+  { t:'ok',  c:'FCM Token Backend Successfully sent FCM token to backend' },
+  { t:'dim', c:'--------------------------------------' },
+  { t:'ok',  c:'FCM Initialize Notifications initialized successfully' },
+  { t:'dim', c:'> Stopped server' },
+  { t:'',    c:'npm <span style="color:#fab387">notice</span>' },
+  { t:'',    c:'npm <span style="color:#fab387">notice</span> New <span style="color:#f38ba8">major</span> version of npm available! <span style="color:#a6e3a1">10.8.2</span> → <span style="color:#fab387">11.16.0</span>' },
+  { t:'dim', c:'npm notice Changelog: https://github.com/npm/cli/releases/tag/v11.16.0' },
+  { t:'dim', c:'npm notice To update run: npm install -g npm@11.16.0' },
+  { t:'',    c:'npm <span style="color:#fab387">notice</span>' },
+  { t:'ok',  c:'✔ Done in 3408.16s.' },
+  { t:'prompt', c:'❯ rizal  <span style="color:#a6e3a1">~/onboard</span>  <span style="color:#89b4fa">11:08</span>  <span style="color:#fab387">lms-cert</span>  $+  <span style="color:#f5c2e7">20.19.4</span>  <span style="color:#6c7086">56m48s</span>' },
+  { t:'',    c:'<span class="t-cursor"></span>' },
+];
+
+// ── Layout ──
+function layout() {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const hudH = hudVisible ? 43 : 0;
+  const macBarH = 22;
+  const availH = H - hudH - macBarH;
+
+  const vsW = Math.round(W * vsPct / 100);
+  const emuW = W - vsW - 4;
+
+  // VSCode
+  const vs = document.getElementById('vscode');
+  vs.style.width = vsW + 'px';
+
+  // Explorer width
+  const expW = Math.round(vsW * 0.2);
+  const exp = document.getElementById('vs-explorer');
+  exp.style.width = (expW > 40 ? expW : 0) + 'px';
+  exp.style.display = expW > 40 ? 'flex' : 'none';
+
+  // Tab visibility
+  document.getElementById('vt-api').style.display = vsW > 240 ? '' : 'none';
+  document.getElementById('vt-styles').style.display = vsW > 320 ? '' : 'none';
+  document.getElementById('vt-app').style.display = vsW > 400 ? '' : 'none';
+
+  // Panel height
+  const panelH = Math.round(availH * panelPct / 100);
+  document.getElementById('vs-panel').style.height = panelH + 'px';
+
+  // Editor font size
+  const editorH = availH - 28 - 30 - panelH - 20;
+  const fontSize = Math.max(9, Math.min(14, Math.round(vsW / 80)));
+  renderEditor(fontSize, editorH, vsW);
+  renderExplorer(fontSize);
+  renderTerminal(fontSize, panelH);
+
+  // Emulator
+  document.getElementById('emu-area').style.width = emuW + 'px';
+  document.getElementById('screenshots-panel').classList.toggle('open', scOpen);
+  sizePhone(emuW, availH);
+
+  updateHudInfo();
+}
+
+function renderEditor(fs, editorH, vsW) {
+  const el = document.getElementById('vs-editor');
+  const lnW = Math.round(fs * 2.5);
+  const maxLines = Math.floor(editorH / (fs * 1.6));
+  el.innerHTML = CODE_LINES.slice(0, Math.min(maxLines, CODE_LINES.length))
+    .map(([n, c]) =>
+      `<div class="code-line" style="font-size:${fs}px">` +
+      `<span class="ln" style="font-size:${fs}px;min-width:${lnW}px">${n}</span>` +
+      `<span class="co" style="font-size:${fs}px">${c}</span></div>`
+    ).join('');
+}
+
+function renderExplorer(fs) {
+  const el = document.getElementById('expTree');
+  const expH = document.getElementById('vs-explorer').offsetHeight;
+  const maxItems = Math.floor(expH / (fs * 1.5 + 1));
+  el.innerHTML = TREE_ITEMS.slice(0, Math.min(maxItems, TREE_ITEMS.length))
+    .map(r =>
+      `<div class="exp-row${r.dir?' dir':''}${r.sel?' sel':''}" style="font-size:${Math.max(9,fs)}px;padding-left:${6+r.indent*12}px">` +
+      (r.dot ? `<span class="exp-dot" style="background:${r.dot}"></span>` : '') +
+      `${r.dir ? (r.collapse?'▶ ':'▼ ') : ''}${r.label}</div>`
+    ).join('');
+}
+
+function renderTerminal(fs, panelH) {
+  const el = document.getElementById('vs-terminal');
+  const termH = panelH - 26;
+  const maxLines = Math.floor(termH / (fs * 1.65));
+  el.innerHTML = TERM_LINES.slice(0, Math.min(maxLines, TERM_LINES.length))
+    .map(r => `<div class="term-line t-${r.t}" style="font-size:${Math.max(9,fs)}px">${r.c}</div>`)
+    .join('');
+}
+
+function sizePhone(emuW, availH) {
+  const scW = scOpen ? 130 : 0;
+  const bodyW = emuW - scW;
+  const toolH = 28 + 32;
+  const bodyH = availH - toolH;
+
+  const targetH = Math.round(bodyH * 0.92);
+  const targetW = Math.round(targetH * 0.46);
+  const maxW = bodyW - 20;
+  const finalW = Math.min(targetW, maxW);
+  const finalH = Math.round(finalW / 0.46);
+
+  const phone = document.getElementById('phone');
+  phone.style.width = finalW + 'px';
+  phone.style.height = finalH + 'px';
+
+  const island = document.getElementById('notchIsland');
+  island.style.width = Math.round(finalW * 0.35) + 'px';
+  island.style.height = '10px';
+  island.style.borderRadius = '5px';
+
+  const pNavTitle = document.getElementById('p-nav-title');
+  const pFs = Math.max(8, Math.round(finalW * 0.055));
+  pNavTitle.style.fontSize = pFs + 'px';
+  document.querySelectorAll('.p-card-t').forEach(el => el.style.fontSize = pFs + 'px');
+  document.querySelectorAll('.p-card-s').forEach(el => el.style.fontSize = Math.max(7, pFs - 2) + 'px');
+  document.querySelectorAll('.p-tab').forEach(el => el.style.fontSize = Math.max(7, pFs - 3) + 'px');
+  document.querySelectorAll('.p-tab-icon').forEach(el => el.style.fontSize = Math.max(12, pFs + 4) + 'px');
+  document.querySelectorAll('.p-pill').forEach(el => el.style.fontSize = Math.max(7, pFs - 2) + 'px');
+}
+
+function updateHudInfo() {
+  const M = MODELS[model];
+  const vsWpt = Math.round(M.ptW * vsPct / 100);
+  const emuWpt = M.ptW - vsWpt;
+  document.getElementById('hudInfo').textContent =
+    `${M.ptW} × ${M.ptH} pt  ·  VSCode ${vsWpt} pt  ·  Emulator ${emuWpt} pt`;
+}
+
+// ── Compare mode ──
+function renderCompare() {
+  const cw = document.getElementById('compare-wrap');
+  const mr = document.getElementById('main-row');
+  if (compareMode) {
+    mr.style.display = 'none';
+    cw.classList.add('show');
+    // Draw on canvases
+    [14, 16].forEach(m => {
+      const canvas = document.getElementById(`canvas${m}`);
+      const col = canvas.parentElement;
+      const W = col.offsetWidth;
+      const labelH = 18;
+      const H = col.offsetHeight - labelH;
+      canvas.width = W;
+      canvas.height = H;
+      drawModelCanvas(canvas, m, W, H);
+    });
+  } else {
+    mr.style.display = 'flex';
+    cw.classList.remove('show');
+    setTimeout(layout, 50);
+  }
+}
+
+function drawModelCanvas(canvas, m, W, H) {
+  const ctx = canvas.getContext('2d');
+  const M = MODELS[m];
+  const scale = W / M.ptW;
+  const macH = Math.round(22 * scale);
+  const vsW = Math.round(W * vsPct / 100);
+  const emuW = W - vsW - 2;
+  const panH = Math.round((H - macH) * panelPct / 100);
+  const fs = Math.max(8, Math.round(scale * 11));
+
+  ctx.clearRect(0, 0, W, H);
+
+  // macOS bar
+  ctx.fillStyle = '#1d1d1d';
+  ctx.fillRect(0, 0, W, macH);
+
+  // Traffic lights
+  const tlColors = ['#ff5f57','#febc2e','#28c840'];
+  tlColors.forEach((c, i) => {
+    ctx.beginPath();
+    ctx.arc(10 + i * 16, macH / 2, 4, 0, Math.PI * 2);
+    ctx.fillStyle = c;
+    ctx.fill();
+  });
+
+  // Menu items
+  ctx.fillStyle = '#ccc';
+  ctx.font = `${Math.max(8,fs-1)}px -apple-system, sans-serif`;
+  ['Code','File','Edit','View','Go','Run','Terminal'].forEach((item, i) => {
+    ctx.fillText(item, 60 + i * (fs * 5.5), macH * 0.72);
+  });
+
+  // Right: clock + battery
+  ctx.textAlign = 'right';
+  ctx.fillText('Fri 29 May  11:08  100% 🔋', W - 8, macH * 0.72);
+  ctx.textAlign = 'left';
+
+  const contentH = H - macH;
+
+  // VSCode BG
+  ctx.fillStyle = '#1e1e2e';
+  ctx.fillRect(0, macH, vsW, contentH);
+
+  // Activity bar
+  const actW = Math.round(scale * 40);
+  ctx.fillStyle = '#181825';
+  ctx.fillRect(0, macH, actW, contentH);
+
+  // Explorer
+  const expW = Math.round(vsW * 0.2);
+  ctx.fillStyle = '#181825';
+  ctx.fillRect(actW, macH, expW, contentH);
+  ctx.strokeStyle = '#313244';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(actW + expW, macH);
+  ctx.lineTo(actW + expW, H);
+  ctx.stroke();
+
+  // Title bar
+  const tbarH = Math.round(scale * 28);
+  ctx.fillStyle = '#181825';
+  ctx.fillRect(actW + expW, macH, vsW - actW - expW, tbarH);
+
+  // Tab bar
+  const tabH = Math.round(scale * 30);
+  ctx.fillStyle = '#181825';
+  ctx.fillRect(actW + expW, macH + tbarH, vsW - actW - expW, tabH);
+  ctx.fillStyle = '#1e1e2e';
+  const tabW = Math.round((vsW - actW - expW) * 0.25);
+  ctx.fillRect(actW + expW, macH + tbarH, tabW, tabH);
+
+  // Code lines (simplified)
+  ctx.fillStyle = '#6c7086';
+  ctx.font = `${fs}px 'Menlo', monospace`;
+  const codeStartY = macH + tbarH + tabH + fs;
+  const codeStartX = actW + expW + 40;
+  const lineH = Math.round(fs * 1.6);
+  const maxLines = Math.floor((contentH - tbarH - tabH - panH - 20) / lineH);
+  const codeW = vsW - actW - expW - 50;
+  const colors = ['#cba6f7','#89b4fa','#a6e3a1','#cdd6f4','#6c7086','#fab387','#f5c2e7'];
+  for (let i = 0; i < Math.min(maxLines, 30); i++) {
+    const colorIdx = i % colors.length;
+    ctx.fillStyle = colors[colorIdx];
+    const lineLen = Math.round(codeW * (0.3 + Math.random() * 0.6));
+    ctx.fillRect(codeStartX, codeStartY + i * lineH, lineLen, Math.max(1, fs - 4));
+  }
+
+  // Terminal panel
+  ctx.fillStyle = '#11111b';
+  ctx.fillRect(0, H - panH, vsW, panH);
+  ctx.fillStyle = '#181825';
+  ctx.fillRect(0, H - panH, vsW, Math.round(scale * 26));
+
+  // Status bar
+  const sbH = Math.round(scale * 20);
+  ctx.fillStyle = '#313244';
+  ctx.fillRect(0, H - sbH, vsW, sbH);
+
+  // Splitter
+  ctx.fillStyle = '#0d0d0f';
+  ctx.fillRect(vsW, macH, 2, contentH);
+
+  // Emulator BG
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(vsW + 2, macH, emuW, contentH);
+
+  // Emulator chrome
+  ctx.fillStyle = '#2c2c2e';
+  ctx.fillRect(vsW + 2, macH, emuW, contentH);
+
+  // Emulator title bar
+  ctx.fillStyle = '#232325';
+  const emuTbarH = Math.round(scale * 28);
+  ctx.fillRect(vsW + 2, macH, emuW, emuTbarH);
+
+  // Emulator toolbar
+  const emuToolH = Math.round(scale * 32);
+  ctx.fillStyle = '#242426';
+  ctx.fillRect(vsW + 2, macH + emuTbarH, emuW, emuToolH);
+
+  // Phone
+  const phoneBodyH = contentH - emuTbarH - emuToolH;
+  const pH = Math.round(phoneBodyH * 0.88);
+  const pW = Math.round(pH * 0.46);
+  const px = vsW + 2 + Math.round((emuW - pW) / 2);
+  const py = macH + emuTbarH + emuToolH + Math.round((phoneBodyH - pH) / 2);
+  const r = Math.round(pW * 0.1);
+
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath();
+  ctx.roundRect(px, py, pW, pH, r);
+  ctx.fill();
+  ctx.strokeStyle = '#3a3a3c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(px, py, pW, pH, r);
+  ctx.stroke();
+
+  // Phone screen
+  const notchH = Math.round(pW * 0.08);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(px + 2, py + 2, pW - 4, notchH);
+
+  ctx.fillStyle = '#f2f2f7';
+  ctx.fillRect(px + 2, py + notchH, pW - 4, pH - notchH - 2);
+
+  // App content lines
+  ctx.fillStyle = '#fff';
+  const cardY = py + notchH + Math.round(pH * 0.06);
+  const cardW = Math.round(pW * 0.85);
+  const cardX = px + Math.round((pW - cardW) / 2);
+  [0, 0.22, 0.44, 0.66].forEach((offset, i) => {
+    const cy = cardY + Math.round(pH * offset);
+    const ch = Math.round(pH * 0.18);
+    if (cy + ch < py + pH - Math.round(pH * 0.08)) {
+      ctx.beginPath();
+      ctx.roundRect(cardX, cy, cardW, ch, 6);
+      ctx.fill();
+    }
+  });
+
+  // Tab bar
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(px + 2, py + pH - Math.round(pH * 0.1), pW - 4, Math.round(pH * 0.1));
+
+  // Model label
+  const diffPct = m === 14 ? Math.round((1 - MODELS[14].ptW / MODELS[16].ptW) * 100) : 0;
+  ctx.fillStyle = m === 14 ? '#fab387' : '#a6e3a1';
+  ctx.font = `${Math.max(9, fs - 1)}px -apple-system, sans-serif`;
+  ctx.textAlign = 'center';
+  if (m === 14) {
+    ctx.fillText(`VSCode: ${Math.round(M.ptW * vsPct / 100)} pt  ·  Emulator: ${Math.round(M.ptW * (1 - vsPct / 100))} pt  ·  ${diffPct}% less width than 16"`, W / 2, H - 4);
+  } else {
+    ctx.fillText(`VSCode: ${Math.round(M.ptW * vsPct / 100)} pt  ·  Emulator: ${Math.round(M.ptW * (1 - vsPct / 100))} pt  ·  Reference model`, W / 2, H - 4);
+  }
+  ctx.textAlign = 'left';
+}
+
+// ── Controls ──
+function setModel(m) {
+  model = m;
+  document.getElementById('tab14').classList.toggle('active', m === 14);
+  document.getElementById('tab16').classList.toggle('active', m === 16);
+  applyModelScale();
+  layout();
+}
+
+function applyModelScale() {
+  const M = MODELS[model];
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  // No actual scaling needed — we simulate by adjusting what fits
+  updateHudInfo();
+}
+
+function onSlider(el) {
+  vsPct = parseInt(el.value);
+  document.getElementById('vsVal').textContent = vsPct + '%';
+  if (compareMode) {
+    requestAnimationFrame(renderCompare);
+  } else {
+    layout();
+  }
+}
+
+function onPanelSlider(el) {
+  panelPct = parseInt(el.value);
+  document.getElementById('panelVal').textContent = panelPct + '%';
+  layout();
+}
+
+function toggleScreenshots() {
+  scOpen = !scOpen;
+  document.getElementById('scBtn').classList.toggle('active', scOpen);
+  layout();
+}
+
+function toggleCompare() {
+  compareMode = !compareMode;
+  document.getElementById('cmpBtn').classList.toggle('active', compareMode);
+  renderCompare();
+}
+
+function toggleHUD() {
+  hudVisible = !hudVisible;
+  document.getElementById('hud').classList.toggle('hidden', !hudVisible);
+  document.getElementById('workspace').classList.toggle('hud-hidden', !hudVisible);
+  document.getElementById('hud-toggle-hint').style.opacity = hudVisible ? '0' : '1';
+  setTimeout(layout, 320);
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+    document.getElementById('fsBtn').textContent = '✕ Exit Fullscreen';
+  } else {
+    document.exitFullscreen();
+    document.getElementById('fsBtn').textContent = '⛶ Fullscreen';
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  const isFs = !!document.fullscreenElement;
+  document.getElementById('fsBtn').textContent = isFs ? '✕ Exit Fullscreen' : '⛶ Fullscreen';
+});
+
+// ── Keyboard shortcuts ──
+document.addEventListener('keydown', e => {
+  if (e.key === 'h' || e.key === 'H') toggleHUD();
+  if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+  if (e.key === 'c' || e.key === 'C') toggleCompare();
+  if (e.key === '1') { setModel(14); }
+  if (e.key === '2') { setModel(16); }
+  if (e.key === 'ArrowLeft') { vsPct = Math.max(40, vsPct - 1); document.getElementById('vsSlider').value = vsPct; document.getElementById('vsVal').textContent = vsPct + '%'; layout(); }
+  if (e.key === 'ArrowRight') { vsPct = Math.min(82, vsPct + 1); document.getElementById('vsSlider').value = vsPct; document.getElementById('vsVal').textContent = vsPct + '%'; layout(); }
+});
+
+// ── Drag splitter ──
+const splitter = document.getElementById('splitter');
+const dragOverlay = document.getElementById('drag-overlay');
+let isDragging = false, dragStartX = 0, dragStartPct = 0;
+
+splitter.addEventListener('mousedown', e => {
+  isDragging = true;
+  dragStartX = e.clientX;
+  dragStartPct = vsPct;
+  splitter.classList.add('dragging');
+  dragOverlay.classList.add('active');
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const dx = e.clientX - dragStartX;
+  const newPct = Math.min(82, Math.max(40, dragStartPct + Math.round(dx / window.innerWidth * 100)));
+  if (newPct !== vsPct) {
+    vsPct = newPct;
+    document.getElementById('vsSlider').value = vsPct;
+    document.getElementById('vsVal').textContent = vsPct + '%';
+    layout();
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  if (isDragging) {
+    isDragging = false;
+    splitter.classList.remove('dragging');
+    dragOverlay.classList.remove('active');
+  }
+});
+
+// ── Resize ──
+window.addEventListener('resize', () => {
+  if (compareMode) renderCompare();
+  else layout();
+});
+
+// ── Init ──
+layout();
+
+// Fix tab16 onclick typo in html
+document.getElementById('tab16').onclick = () => setModel(16);
+</script>
+</body>
+</html>
